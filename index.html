@@ -534,6 +534,7 @@ const DR={
   aden1:{n:'Adenosine',a:'6 mg rapid push + flush',pd:.1,pu:'mg',pmax:6,adult:6},
   aden2:{n:'Adenosine',a:'12 mg rapid push + flush',pd:.2,pu:'mg',pmax:12,adult:12},
   epiInf:{n:'Epinephrine infusion',a:'2–10 mcg/min',pfix:'0.1 mcg/kg/min'},
+  pde:{n:'Push-dose epinephrine',a:'10–20 mcg (1–2 mL of 10 mcg/mL)',adultOnly:1},
   dopa:{n:'Dopamine infusion',a:'5–20 mcg/kg/min',adultOnly:1},
   sed:{n:'Sedation and analgesia',a:'fentanyl, midazolam or etomidate, small doses',pfix:'ketamine 1 mg/kg'},
   abx:{n:'Antibiotics',a:'broad-spectrum, now',pfix:'ceftriaxone 100 mg/kg'}
@@ -732,7 +733,7 @@ SCN.push(
   if(S.x.atro&&!S.pace.on&&!S.x.inf&&t-S.x.atro>=40)return['pc',8,S.pads?'Atropine failed: start the pacer (or an epinephrine infusion)':'Atropine failed: pads on, then pace','Pacer on, rate 60–70, raise the mA until every spike captures.',S.x.atro+150];
   if(S.pace.on&&!S.x.capt)return['ma',7,'No capture yet: turn up the mA','Increase until each spike is followed by a wide QRS, then 10 mA more.',null];
   if(S.x.capt&&!S.x.margin)return['mg',6,'Capture at '+S.pace.mA+' mA: add a 10 mA margin','Capture can drift as the pads dry. Sit a little above threshold.',null];
-  if(S.x.capt&&!S.x.mech)return['mc',7,'Electrical capture: confirm mechanical capture','Feel a femoral pulse at the paced rate. The carotid jumps with the pacing artifact.',null];
+  if(S.x.capt&&!S.x.mech)return['mc',7,'Electrical capture: confirm mechanical capture','Rhythm tab: Femoral pulse check. A pulse at the paced rate there is real; the carotid twitches with every spike.',null];
   if(S.x.capt&&!S.x.sed&&t-S.x.captT>=20)return['an',5,'Pacing hurts: give analgesia and sedation','Fentanyl in small doses, with or without midazolam.',null];
   return null},
  next(){if(!S.pads)return{m:'Pads on now, so you’re ready to pace',w:'Atropine often fails in a wide-complex block. Get the pads on early.'};if(!S.x.e12)return{m:'Get a 12-lead',w:'P waves and QRS that don’t relate to each other mean complete heart block.'};return null},
@@ -767,7 +768,7 @@ SCN.push(
   ['0:30','Atropine 1 mg IV','First-line; repeat every 3–5 min to 3 mg.',()=>by(S.x.atro,90)],
   ['1:15','No response: pace at 60–70 (or an epinephrine infusion)','Epinephrine 2–10 mcg/min is the drug bridge.',()=>by(mn(S.x.paceT,S.x.inf),180)],
   ['1:30','Raise the mA until every spike captures, then add 10 mA','Electrical capture: a wide QRS and T after each spike.',()=>did(S.x.marginT)],
-  ['1:45','Confirm mechanical capture with a femoral pulse','A pulse at the paced rate, not artifact.',()=>did(S.x.mech)],
+  ['1:45','Confirm mechanical capture: femoral pulse check','A pulse at the paced rate, not artifact.',()=>did(S.x.mech)],
   ['2:00','Analgesia and sedation','Fentanyl in small doses.',()=>did(S.x.sed)]]},
 
 {id:'svt',grp:'peri',title:'Racing heart',tag:'Adult',kind:'Narrow tachycardia',lvl:'Core',pron:'she',peri:1,
@@ -944,7 +945,7 @@ SCN.push(
   'Penetrating chest trauma with recent signs of life: resuscitative thoracotomy if a surgeon is there. Pericardiocentesis is the bridge.',
   'Bilateral finger or needle decompression is reasonable in traumatic arrest.'],
  ideal:[
-  ['0:00','CPR; call the trauma surgeon','Keep going while you find the cause.',()=>by(S.firstCpr,10)],
+  ['0:00','CPR (the trauma surgeon is already on the way)','Keep going while you find the cause.',()=>by(S.firstCpr,10)],
   ['0:15','Ultrasound at the first pause: big effusion, RV collapse','The diagnosis in 10 seconds.',()=>by(tEv('US'),130)],
   ['0:30','Decompress: pericardiocentesis (thoracotomy if the surgeon is there)','Even 20–50 mL out can restore output.',()=>by(mn(tEv('Pcx'),tEv('Thor')),180)],
   ['0:30','Activate massive transfusion','Stab wounds bleed as well as tamponade.',()=>did(tEv('MTP'))],
@@ -1524,15 +1525,17 @@ function cprOff(){
   you(shockable()||!S.pulse?'Hold compressions. Rhythm check.':'Hold compressions.');dyn();
 }
 function toggleCpr(){if(S.phase!=='code')return;S.cpr?cprOff():cprOn()}
-function pulseCheck(){
+function pulseCheck(site){
   if(S.phase!=='code')return;
   if(S.cpr){say('Compressor','Still compressing. Hold CPR first to feel for a pulse.');return}
   if(S.checking)return;
   S.checking=true;S.pchk++;S.psAwait=false;
-  you(ped()?'Feeling for a brachial or femoral pulse, 10 seconds max.':'Checking a carotid pulse, 10 seconds max.');
+  const fem=site==='fem'||ped();
+  you(site==='fem'?'Feeling for a femoral pulse, 10 seconds max.':ped()?'Feeling for a brachial or femoral pulse, 10 seconds max.':'Checking a carotid pulse, 10 seconds max.');
   later('pulse',5,()=>{
     S.checking=false;
     if(S.pulse&&!S.poor&&arrested()){if(SC.onRosc?.())return;foundROSC();return}
+    if(S.pulse&&S.pace.on&&S.x.capt&&!fem){say('You','The carotid seems to jump with every spike, but pacer muscle twitch can fake that. I need a femoral pulse.','clue');return}
     if(S.pulse&&S.pace.on&&S.x.capt){S.x.mech=S.x.mech??S.t;say('You',`Femoral pulse matches the pacer at ${S.pace.rate}. Mechanical capture.`,'good','Femoral pulse matches the pacer. Mechanical capture.');SC.onMech?.();dyn();return}
     if(S.pulse&&S.poor){say('You',ped()&&SC.id==='peds'?`Weak pulse, about ${Math.round(S.hr)}. Cool, mottled, cap refill 5 s.`:`Weak pulse, about ${Math.round(S.hr)}.`,'clue',ped()&&SC.id==='peds'?'Weak pulse, about fifty. Cool, mottled, cap refill 5 s.':'There’s a weak, thready pulse.');return}
     if(S.pulse){say('You',`Pulse present, about ${Math.round(S.hr)}.`,'clue','There’s a pulse.');return}
@@ -1670,6 +1673,7 @@ function give(id,ok,label,right){
   }
   if(id==='amio2'&&S.pulse&&S.poor&&S.rk==='vt')note('Amiodarone in unstable VT with a pulse delays the fix. Unstable means synchronized cardioversion now.');
   if(id==='sed')S.x.sed=S.x.sed??S.t;
+  if(id==='pde'){if(pulseless){miss('Push-dose epinephrine in pulseless arrest: the arrest dose is 1 mg.');}else{const b=S.bp;S.bp=[b[0]+18,b[1]+10];later('pdeOff',240,()=>{if(S.pulse)S.bp=[Math.max(50,S.bp[0]-18),Math.max(30,S.bp[1]-10)]});say('Nurse',`Pressure up to ${S.bp[0]} over ${S.bp[1]}. It’ll wear off in a few minutes.`,'clue')}}
   const inf=['epiInf','dopa'].includes(id),sfx={fluid:', wide open',aden1:'',aden2:'',epiInf:', start the infusion',dopa:', start the infusion',sed:'',abx:''}[id]??(L.includes('intranasal')?'':', IV push');
   you(`${L}${sfx}.`);
   say('Nurse',`${L} ${inf?'running':'in'} at ${fmt(S.t)}.`);
@@ -1798,12 +1802,14 @@ const ACTS=[
   {id:'madn',tab:'elec',l:'Pacer mA down 10',d:()=>S.pace.on?`Now ${S.pace.mA} mA`:'Pacer off',run:()=>paceMA(-10)},
   {id:'prate',tab:'elec',l:'Pacing rate',d:()=>`${S.pace.rate}/min. Tap to change`,run:paceRate},
   {id:'vagal',tab:'elec',l:'Vagal maneuver',d:()=>ped()?'Ice to the face':'Modified Valsalva',run:vagal,pk:'vagal'},
+  {id:'fem',tab:'elec',l:'Femoral pulse check',d:'10 s. Honest during pacing',run:()=>{if(S.cpr){say('Compressor','Still compressing. Hold CPR first to feel for a pulse.');return}pulseCheck('fem')},pk:'pulse'},
   {id:'ecg12',tab:'elec',l:'12-lead ECG',d:'About 20 s',run:ecg12,pk:'ecg12',done:()=>!!S.x.e12&&!pending('ecg12')}
 ];
 ACTS.splice(ACTS.findIndex(a=>a.id==='hx'),0,
   {id:'aden1',tab:'drug',l:'Adenosine, 1st dose',dr:1},
   {id:'aden2',tab:'drug',l:'Adenosine, 2nd dose',dr:1},
   {id:'epiInf',tab:'drug',l:'Epinephrine infusion',dr:1},
+  {id:'pde',tab:'drug',l:'Push-dose epinephrine',dr:1,adult:1},
   {id:'dopa',tab:'drug',l:'Dopamine infusion',dr:1,adult:1},
   {id:'sed',tab:'drug',l:'Sedation / analgesia',dr:1},
   {id:'abx',tab:'drug',l:'Antibiotics',dr:1});
@@ -2260,7 +2266,7 @@ function debrief(){
   const segs=S.segs.map(([a,b])=>`<i class="c" style="left:${pc(a)}%;width:${(pc(b??S.end)-pc(a)).toFixed(2)}%"></i>`).join('')+(S.rosc!=null?`<i class="r" style="left:${pc(S.rosc)}%;right:0"></i>`:'');
   const dots=(arr,cls,lab)=>arr.map((t,i)=>`<span class="dot ${cls}" style="left:${pc(t)}%" title="${fmt(t)}">${typeof lab==='function'?lab(i):lab}</span>`).join('');
   const other=S.given.filter(g=>!['epi','amio1','amio2','lido'].includes(g.id));
-  const short={cacl:'Ca',bicarb:'B',insdex:'In',dext:'D',mag:'Mg',atro:'At',nalox:'N',tpa:'tP',fluid:'F',aden1:'Ad',aden2:'Ad',epiInf:'Ei',dopa:'Do',sed:'Sd',abx:'Ab'};
+  const short={cacl:'Ca',bicarb:'B',insdex:'In',dext:'D',mag:'Mg',atro:'At',nalox:'N',tpa:'tP',fluid:'F',aden1:'Ad',aden2:'Ad',epiInf:'Ei',pde:'Pe',dopa:'Do',sed:'Sd',abx:'Ab'};
   const flags=[...S.miss.map(m=>({...m,k:'m'})),...S.notes.map(m=>({...m,k:'n'})),...(S.hints||[]).map(m=>({...m,k:'h',x:'Hint used: '+m.x}))].sort((a,b)=>a.t-b.t);
   const head=S.x.stable?`Stable at ${fmt(S.rosc)}`:S.rosc!=null?`ROSC at ${fmt(S.rosc)}`:!arr?'Ended before stabilizing':S.why==='time'?'No ROSC in 30 minutes':'Code called, no ROSC';
   const cf=ccf();
